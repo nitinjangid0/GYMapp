@@ -1,0 +1,210 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum AdminRole {
+  OWNER
+  STAFF
+}
+
+enum MembershipStatus {
+  ACTIVE
+  EXPIRING_SOON
+  EXPIRED
+  PAYMENT_PENDING
+  RENEWED
+}
+
+enum PaymentMethod {
+  CASH
+  UPI
+  CARD
+  ONLINE_LINK
+}
+
+enum PaymentStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum NotificationType {
+  NEW_REGISTRATION
+  PAYMENT_SUCCESS
+  PAYMENT_PENDING
+  RENEWAL
+  UPCOMING_EXPIRY_7D
+  EXPIRY_REMINDER_3D
+  MEMBERSHIP_EXPIRED
+}
+
+enum WhatsAppStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+}
+
+model Admin {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         AdminRole @default(OWNER)
+  phone        String?
+  isActive     Boolean  @default(true)
+  lastLoginAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model MembershipPlan {
+  id           String   @id @default(cuid())
+  name         String
+  durationDays Int
+  durationMonths Int    @unique
+  priceInr     Int
+  description  String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  memberships  Membership[]
+}
+
+model Member {
+  id               String   @id @default(cuid())
+  memberCode       String   @unique // e.g., WKT-2026-0001
+  fullName         String
+  address          String
+  email            String   @unique
+  phone            String   @unique
+  age              Int
+  registrationDate DateTime @default(now())
+  whatsappConsent  Boolean  @default(false)
+  consentAt        DateTime?
+  notes            String?
+  isDeleted        Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  memberships      Membership[]
+  payments         Payment[]
+  notifications    Notification[]
+  whatsappMessages WhatsAppMessage[]
+
+  @@index([fullName])
+  @@index([phone])
+  @@index([memberCode])
+}
+
+model Membership {
+  id              String           @id @default(cuid())
+  memberId        String
+  planId          String
+  planName        String
+  durationMonths  Int
+  startDate       DateTime
+  endDate         DateTime
+  status          MembershipStatus @default(ACTIVE)
+  amountInr       Int
+  isCurrent       Boolean          @default(true)
+  renewedFromId   String?
+  createdAt       DateTime         @default(now())
+  updatedAt       DateTime         @updatedAt
+
+  member          Member           @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  plan            MembershipPlan   @relation(fields: [planId], references: [id])
+  payments        Payment[]
+
+  @@index([memberId, isCurrent])
+  @@index([endDate, status])
+}
+
+model Payment {
+  id                  String        @id @default(cuid())
+  receiptNo           String        @unique
+  memberId            String
+  membershipId        String?
+  amountInr           Int
+  method              PaymentMethod
+  status              PaymentStatus @default(PENDING)
+  transactionId       String?       @unique
+  razorpayOrderId     String?       @unique
+  razorpayPaymentLink String?
+  razorpayLinkId      String?       @unique
+  paidAt              DateTime?
+  confirmedByAdminId  String?
+  notes               String?
+  createdAt           DateTime      @default(now())
+  updatedAt           DateTime      @updatedAt
+
+  member              Member        @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  membership          Membership?   @relation(fields: [membershipId], references: [id], onDelete: SetNull)
+
+  @@index([memberId])
+  @@index([status, createdAt])
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  memberId  String?
+  type      NotificationType
+  title     String
+  message   String
+  isRead    Boolean          @default(false)
+  dedupeKey String?          @unique
+  createdAt DateTime         @default(now())
+
+  member    Member?          @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@index([isRead, createdAt])
+}
+
+model WhatsAppMessage {
+  id                String         @id @default(cuid())
+  memberId          String?
+  recipientPhone    String
+  templateName      String
+  messageType       String         // REGISTRATION_OWNER, EXPIRY_3D, EXPIRED, PAYMENT_SUCCESS, RENEWAL
+  payloadJson       Json
+  whatsappMessageId String?        @unique
+  status            WhatsAppStatus @default(QUEUED)
+  errorMessage      String?
+  retryCount        Int            @default(0)
+  dedupeKey         String?        @unique
+  sentAt            DateTime?
+  createdAt         DateTime       @default(now())
+  updatedAt         DateTime       @updatedAt
+
+  member            Member?        @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([memberId])
+}
+
+model GymSetting {
+  id                      String   @id @default("default")
+  gymName                 String   @default("WORKOUT Gym")
+  gymLogoUrl              String?
+  gymAddress              String   @default("MI Road, Jaipur, Rajasthan")
+  gymContactNumber        String   @default("+91 98290 00000")
+  ownerWhatsAppNumber     String   @default("+91 98290 00000")
+  ownerEmail              String   @default("owner@workoutgym.in")
+  whatsappPhoneNumberId   String?
+  whatsappBusinessAcctId  String?
+  whatsappAccessTokenEnc  String?
+  razorpayKeyId           String?
+  notifyOwnerRegistration Boolean  @default(true)
+  notifyOwnerPayment      Boolean  @default(true)
+  notifyOwnerRenewal      Boolean  @default(true)
+  notifyOwnerExpiry       Boolean  @default(true)
+  defaultTheme            String   @default("dark")
+  updatedAt               DateTime @updatedAt
+}
